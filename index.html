@@ -89,7 +89,7 @@ dialog{background:#193b30;color:var(--cream);border:1px solid #739580;border-rad
 <div class="setstrip" id="setstrip" aria-label="Resultados de los sets"></div><div class="scorekey" id="scorekey"></div><div class="tb" id="tb"><span>⚡ Desempate · a 7 (+2)</span><strong id="tbScore"></strong></div><div class="status" id="status"></div></section>
 <details class="history"><summary>Historial de anotaciones</summary><ul id="historyList"></ul></details>
 <div id="legacy" class="notice" hidden>Datos de la versión anterior conservados. <button id="oldExport">Exportarlos</button></div>
-<footer class="footer"><span id="saveStatus">Guardado en este dispositivo · v5.3</span><span>Mus de sobremesa</span></footer>
+<footer class="footer"><span id="saveStatus">Guardado en este dispositivo · v5.4</span><span>Mus de sobremesa</span></footer>
 </main>
 <dialog id="guide"><button class="guide-close" id="closeGuide" aria-label="Cerrar guía">✕</button><div id="guideBody"></div></dialog>
 <dialog id="namesDialog"><form method="dialog"><h2>Las parejas</h2><p>Separa los nombres con «&amp;» para situarlos en la mesa.</p><label>Pareja A<input id="nameA" maxlength="40" required></label><label>Pareja B<input id="nameB" maxlength="40" required></label><div class="row"><button value="cancel" formnovalidate>Cancelar</button><button value="save">Guardar</button></div></form></dialog>
@@ -98,19 +98,16 @@ dialog{background:#193b30;color:var(--cream);border:1px solid #739580;border-rad
 /* Marcador Mus: motor de tanteo y serie acumulativa. */
 (function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.Mus=factory();})(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
-const RULES={chinos:30,puntos:3,vacas:2,games:6,tiebreak:7,sets:2};
+const RULES={chinos:30,puntos:3,vacas:2,games:6,tiebreak:7};
 const copy=x=>JSON.parse(JSON.stringify(x)),pair=()=>[0,0];
 const fresh=(names=['Agustín & Marce','Miguel & Tito'])=>({version:5,names:[...names],chinos:pair(),points:pair(),vacas:pair(),games:pair(),tb:pair(),inTiebreak:false,sets:[],matches:[],history:[]});
 const counts=sets=>[sets.filter(x=>x.winner===0).length,sets.filter(x=>x.winner===1).length];
 const setCount=s=>counts(s.sets);
-const matchCount=s=>counts(s.matches);
-const currentMatchCounts=s=>counts(s.sets.slice(s.matches.at(-1)?.end||0));
 function log(s,type,team,score){s.history.unshift({type,team,score,at:new Date().toISOString()});if(s.history.length>240)s.history.pop()}
 function closeSet(s,t,fromTB){
  const games=s.games.slice();if(fromTB)games[t]++;
  s.sets.push({games,winner:t,tiebreak:fromTB?s.tb.slice():null});log(s,'Set',t,games.join('–')+(fromTB?' (TB '+s.tb.join('–')+')':''));
  s.games=pair();s.tb=pair();s.inTiebreak=false;
- const c=currentMatchCounts(s);if(c[t]>=RULES.sets){s.matches.push({winner:t,score:c,end:s.sets.length});log(s,'Partido',t,c.join('–'))}
 }
 function game(s,t){
  if(s.inTiebreak){s.tb[t]++;log(s,'Desempate',t,s.tb.join('–'));if(s.tb[t]>=RULES.tiebreak&&s.tb[t]-s.tb[1-t]>=2)closeSet(s,t,true);return}
@@ -119,12 +116,14 @@ function game(s,t){
  else if(s.games[0]===6&&s.games[1]===6){s.inTiebreak=true;s.tb=pair();log(s,'Inicio del desempate',null,'6–6')}
 }
 function point(s,t){s.chinos=pair();s.points[t]++;log(s,'Punto',t,s.points.join('–'));if(s.points[t]===3){s.points=pair();s.vacas[t]++;log(s,'Vaca',t,s.vacas.join('–'));if(s.vacas[t]===2){s.vacas=pair();game(s,t)}}}
-function seed(names){const s=fresh(names);s.sets=[{games:[0,6],winner:1,tiebreak:null},{games:[6,2],winner:0,tiebreak:null},{games:[6,4],winner:0,tiebreak:null}];s.matches=[{winner:0,score:[2,1],end:3}];s.games=[1,5];return s}
+function seed(names){const s=fresh(names);s.sets=[{games:[0,6],winner:1,tiebreak:null},{games:[6,2],winner:0,tiebreak:null},{games:[6,4],winner:0,tiebreak:null}];s.games=[1,5];return s}
 function apply(s,a){if(!s||![0,1].includes(a.team))return s;const t=a.team,n=a.delta;
  if(a.type==='chinos'){if(!Number.isInteger(n)||n===0||Math.abs(n)>30||s.chinos[t]+n<0)return s;const r=copy(s);r.chinos[t]=Math.min(30,r.chinos[t]+n);log(r,(n>0?'+':'')+n+' chinos',t,r.chinos.join('–'));if(r.chinos[t]>=30)point(r,t);return r}
  if(a.type==='point'){const r=copy(s);point(r,t);return r}return s
 }
 const cleanMatch=o=>o&&o.version===5&&Array.isArray(o.names)&&[o.chinos,o.points,o.vacas,o.games,o.tb,o.sets,o.matches,o.history].every(Array.isArray);
+// Preserve v5 compatibility while removing obsolete match grouping and derived events.
+function normalizeSeries(s){return {...s,matches:[],history:s.history.filter(h=>h.type!=='Partido')}}
 function reducer(current,a){
  if(a.type==='undo')return current.undo.length?{state:current.undo.at(-1),undo:current.undo.slice(0,-1)}:current;
  if(a.type==='names'){const names=a.names.map(x=>String(x).trim().slice(0,40));if(names.some(x=>!x))return current;return {state:{...current.state,names},undo:current.undo.map(s=>({...s,names}))}}
@@ -135,15 +134,14 @@ function reducer(current,a){
  if(next===s)return current;
  return {state:next,undo:[...current.undo,s].slice(-80)}
 }
-return {RULES,fresh,seed,setCount,matchCount,currentMatchCounts,apply,reducer,cleanMatch};
+return {RULES,fresh,seed,setCount,normalizeSeries,apply,reducer,cleanMatch};
 });
-
 </script><script>
 (function(){
 const $=id=>document.getElementById(id),KEY='mus_pwa_score_v5',OLD='mus_pwa_score_v4';let previous=null,data={state:Mus.seed(),undo:[]};
-try{previous=localStorage.getItem(OLD)||localStorage.getItem('mus_pwa_score_v3');const parsed=JSON.parse(localStorage.getItem(KEY)||'null');if(parsed&&Mus.cleanMatch(parsed.state)&&Array.isArray(parsed.undo))data={state:parsed.state,undo:parsed.undo.filter(Mus.cleanMatch).slice(-80)}}catch(e){}
+try{previous=localStorage.getItem(OLD)||localStorage.getItem('mus_pwa_score_v3');const parsed=JSON.parse(localStorage.getItem(KEY)||'null');if(parsed&&Mus.cleanMatch(parsed.state)&&Array.isArray(parsed.undo))data={state:Mus.normalizeSeries(parsed.state),undo:parsed.undo.filter(Mus.cleanMatch).slice(-80).map(Mus.normalizeSeries)}}catch(e){}
 for(const state of [data.state,...data.undo]){if(state.names[0]==='Agus & Marce')state.names[0]='Agustín & Marce'}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(data));$('saveStatus').textContent='Guardado en este dispositivo · v5.3'}catch(e){$('saveStatus').textContent='No se pudo guardar en el dispositivo'}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data));$('saveStatus').textContent='Guardado en este dispositivo · v5.4'}catch(e){$('saveStatus').textContent='No se pudo guardar en el dispositivo'}}
 const avatars=[
  {shirt:'#477f7d',skin:'#e0aa81',shade:'#b77e56',hair:'#4b392e',shape:'round',kind:'stubble'},
  {shirt:'#c68f52',skin:'#efc8a4',shade:'#c59775',hair:'#77736b',shape:'normal',kind:'curly'},
@@ -168,11 +166,11 @@ const teams=$('teams'),controls=$('controls');
 });
 function fillDots(el,total,active){if(el.children.length!==total)el.replaceChildren(...Array.from({length:total},()=>Object.assign(document.createElement('span'),{className:'stone'})));Array.from(el.children).forEach((e,i)=>e.classList.toggle('on',i<active))}
 function render(){
- let s=data.state,c=Mus.setCount(s),mc=Mus.matchCount(s);const p=s.names.map(n=>n.split(/\s*&\s*|\s+y\s+/i));[p[1][0],p[0][0],p[1][1]||p[1][0],p[0][1]||p[0][0]].forEach((n,i)=>seats[i].querySelector('.nametag span').textContent=n);
+ let s=data.state,c=Mus.setCount(s);const p=s.names.map(n=>n.split(/\s*&\s*|\s+y\s+/i));[p[1][0],p[0][0],p[1][1]||p[1][0],p[0][1]||p[0][0]].forEach((n,i)=>seats[i].querySelector('.nametag span').textContent=n);
  [0,1].forEach(t=>{$('teamName'+t).textContent=s.names[t];$('controlName'+t).textContent=s.names[t];$('globalName'+t).textContent=s.names[t];$('global'+t).textContent=c[t];$('chinos'+t).textContent=s.chinos[t];$('points'+t).textContent=s.points[t];$('vacas'+t).textContent=s.vacas[t];fillDots($('stones'+t),30,s.chinos[t])});
  $('stage').textContent='Set '+(s.sets.length+1)+' · En juego';
  const strip=$('setstrip');strip.replaceChildren();[...s.sets,{games:s.games,winner:null}].forEach((r,i)=>{const card=document.createElement('div');card.className='setcard'+(r.winner===null?' current':'');let l=document.createElement('small');l.textContent='Set '+(i+1);let v=document.createElement('strong');const b=document.createElement('span'),a=document.createElement('span');b.textContent=r.games[1];a.textContent=r.games[0];b.className='wb';a.className='wa';v.append(b,'–',a);card.append(l,v);if(r.winner===null){let em=document.createElement('em');em.textContent='EN JUEGO';card.append(em)}strip.append(card)});strip.scrollLeft=strip.scrollWidth;
- $('scorekey').textContent=s.names[1]+' (azul) – '+s.names[0]+' (dorado) · Partidos '+mc[1]+'–'+mc[0]+' · Al mejor de 3 sets';
+ $('scorekey').textContent=s.names[1]+' (azul) – '+s.names[0]+' (dorado) · Serie acumulada';
  $('tb').classList.toggle('show',s.inTiebreak);$('tbScore').textContent=s.tb[1]+'–'+s.tb[0];
  let last=s.history[0];$('status').textContent=last?(last.type+(last.team!==null?' · '+s.names[last.team]:'')+(last.score?' · '+last.score:'')):'Marcador acumulado · 26/12/2026';
  document.querySelectorAll('[data-team]').forEach(b=>{let t=Number(b.dataset.team);b.disabled=b.dataset.delta==='-1'&&s.chinos[t]===0;b.setAttribute('aria-label',(b.dataset.type==='point'?'Gana punto':(Number(b.dataset.delta)>0?'+':'')+b.dataset.delta+' chinos')+' para '+s.names[t])});$('undo').disabled=!data.undo.length;$('legacy').hidden=!previous;
@@ -181,7 +179,7 @@ function render(){
 let noticeTimer;
 function scoreAnimation(before,after,action){
  if(![0,1].includes(action.team)||!(action.type==='point'||(action.type==='chinos'&&action.delta>0)))return;
- const t=action.team,match=after.matches.length>before.matches.length,set=after.sets.length>before.sets.length;
+ const t=action.team,set=after.sets.length>before.sets.length;
  const game=set||after.games[t]>before.games[t]||after.tb[t]>before.tb[t];
  const vaca=game||after.vacas[t]>before.vacas[t],point=vaca||after.points[t]>before.points[t]||action.type==='point';
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -189,7 +187,7 @@ function scoreAnimation(before,after,action){
  if(!reduced){number.animate([{transform:'scale(1)',color:'#fff2dc'},{transform:'scale(1.2)',color},{transform:'scale(1)',color:'#fff2dc'}],{duration:380,easing:'ease-out'});if(!point)Array.from($('stones'+t).children).slice(before.chinos[t],after.chinos[t]).forEach((stone,i)=>stone.animate([{transform:'scale(.3)',opacity:.15},{transform:'scale(1.22)',opacity:1},{transform:'scale(1)',opacity:1}],{duration:310,delay:i*20,easing:'ease-out'}));}
  team.querySelector('.score-burst')?.remove();
  if(!point){let bubble=document.createElement('span');bubble.className='score-burst';bubble.textContent='+'+action.delta;bubble.setAttribute('aria-hidden','true');team.append(bubble);setTimeout(()=>bubble.remove(),reduced?500:900);return}
- let title=match?'¡SET Y PARTIDO!':set?'¡SET!':game?(before.inTiebreak?'¡DESEMPATE!':'¡JUEGO!'):vaca?'¡VACA!':'¡PUNTO!';
+ let title=set?'¡SET!':game?(before.inTiebreak?'¡DESEMPATE!':'¡JUEGO!'):vaca?'¡VACA!':'¡PUNTO!';
  const notice=$('scoreNotice');notice.classList.remove('show');notice.replaceChildren();let strong=document.createElement('strong');strong.textContent=title;let span=document.createElement('span');span.textContent=after.names[t];notice.append(strong,span);notice.style.setProperty('--celebration',color);void notice.offsetWidth;notice.classList.add('show');
  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.classList.remove('show'),set?1900:game?1500:1000);
  if(!reduced&&game){const card=set?$('setstrip').children[after.sets.length-1]:$('setstrip').lastElementChild;card?.animate([{boxShadow:'0 0 0 0 '+color},{boxShadow:'0 0 0 5px '+color,transform:'scale(1.045)'},{boxShadow:'0 0 0 0 transparent',transform:'scale(1)'}],{duration:700});$('fxLayer').replaceChildren();let n=set?32:16;for(let i=0;i<n;i++){let chip=document.createElement('i');chip.className='confetti';let angle=2*Math.PI*i/n,dist=(set?130:85)+Math.random()*65;chip.style.setProperty('--dx',Math.cos(angle)*dist+'px');chip.style.setProperty('--dy',Math.sin(angle)*dist+'px');chip.style.setProperty('--spin',(180+Math.random()*480)+'deg');chip.style.setProperty('--color',i%3===0?'#fff2dc':i%3===1?color:'#d7aa69');chip.style.setProperty('--delay',(i%5)*20+'ms');$('fxLayer').append(chip);setTimeout(()=>chip.remove(),1250)}}
@@ -227,7 +225,7 @@ function pict(kind){
 }
 const source='<p class="guide-source">Referencia: <a href="https://lafederaciondemus.es/wp-content/uploads/2026/10/reglamento-federacion-v7-2025-02-16.pdf" target="_blank" rel="noopener">Federación Española de Mus, reglamento v7 (16/02/2025)</a>. Las modalidades locales pueden variar.</p>';
 const guides={
-rules:'<h2>Reglas del mus</h2><p class="lead">Cuatro jugadores, dos parejas enfrentadas y cuarenta cartas. No se ganan bazas: se disputan cuatro lances con la misma mano.</p><h3>1 · Reparto y mus</h3><p>Se reparten cuatro cartas a cada jugador. En la modalidad de ocho cerdos, los treses equivalen a cerdos y los doses a pitos. Si todos quieren mus, se descartan y se reparten sustituciones. Basta un jugador que corte para comenzar los lances; decide primero quien es mano.</p><h3>2 · Los cuatro lances</h3><ul><li><b>Grande:</b> las cartas mayores; cerdo, caballo, sota y el resto en orden descendente.</li><li><b>Chica:</b> las cartas menores, desde el pito hacia arriba.</li><li><b>Pares:</b> primero se declara si se tienen. Duples (dos parejas o cuatro iguales) superan a medias (tres iguales), y estas a pares simples. Los iguales se resuelven por valor y después por el orden de mano.</li><li><b>Juego:</b> sumar al menos 31 con las cartas; figuras y treses valen diez, doses y pitos uno. El orden de mayor a menor es 31, 32, 40, 37, 36, 35, 34, 33. Si nadie tiene juego se disputa el punto: vence quien más se aproxima a 30 sin rebasarlo.</li></ul><h3>3 · Envites y tanteo</h3><p>En cada lance se puede pasar, envidar, aceptar, aumentar o rechazar. Un envite sin aceptar da tantos según el reto anterior (un chino si era el primero). Si ambos pasan, la grande y la chica valen un tanto cada una. En pares la pareja ganadora cobra 1 por par, 2 por medias y 3 por duples de sus jugadores; en juego, 3 por 31 y 2 por otro juego, además de los envites aceptados. El punto vale un tanto más lo apostado, si procede. Los empates favorecen a quien juega antes.</p><p><b>Órdago:</b> si se acepta, se enseñan las cartas y el ganador se lleva directamente el punto de 30 chinos; no se suman los envites anteriores.</p><h3>4 · Nuestras reglas de mesa</h3><div class="guide-note"><p><b>30 chinos → 1 punto → 3 puntos → 1 vaca → 2 vacas → 1 juego.</b></p><p>Set a 6 juegos con dos de diferencia; si llegan a 6–6, desempate a 7 con diferencia de dos. Dos sets ganan un partido. Todos los sets y partidos quedan acumulados, sin detener la serie. Aquí no existe 15/30/40.</p><p>Los chinos se reinician al cerrar un punto; al cerrar una vaca o juego, también se reinician los niveles inferiores. «Deshacer» revierte incluso el cierre de un set.</p></div>'+source,
+rules:'<h2>Reglas del mus</h2><p class="lead">Cuatro jugadores, dos parejas enfrentadas y cuarenta cartas. No se ganan bazas: se disputan cuatro lances con la misma mano.</p><h3>1 · Reparto y mus</h3><p>Se reparten cuatro cartas a cada jugador. En la modalidad de ocho cerdos, los treses equivalen a cerdos y los doses a pitos. Si todos quieren mus, se descartan y se reparten sustituciones. Basta un jugador que corte para comenzar los lances; decide primero quien es mano.</p><h3>2 · Los cuatro lances</h3><ul><li><b>Grande:</b> las cartas mayores; cerdo, caballo, sota y el resto en orden descendente.</li><li><b>Chica:</b> las cartas menores, desde el pito hacia arriba.</li><li><b>Pares:</b> primero se declara si se tienen. Duples (dos parejas o cuatro iguales) superan a medias (tres iguales), y estas a pares simples. Los iguales se resuelven por valor y después por el orden de mano.</li><li><b>Juego:</b> sumar al menos 31 con las cartas; figuras y treses valen diez, doses y pitos uno. El orden de mayor a menor es 31, 32, 40, 37, 36, 35, 34, 33. Si nadie tiene juego se disputa el punto: vence quien más se aproxima a 30 sin rebasarlo.</li></ul><h3>3 · Envites y tanteo</h3><p>En cada lance se puede pasar, envidar, aceptar, aumentar o rechazar. Un envite sin aceptar da tantos según el reto anterior (un chino si era el primero). Si ambos pasan, la grande y la chica valen un tanto cada una. En pares la pareja ganadora cobra 1 por par, 2 por medias y 3 por duples de sus jugadores; en juego, 3 por 31 y 2 por otro juego, además de los envites aceptados. El punto vale un tanto más lo apostado, si procede. Los empates favorecen a quien juega antes.</p><p><b>Órdago:</b> si se acepta, se enseñan las cartas y el ganador se lleva directamente el punto de 30 chinos; no se suman los envites anteriores.</p><h3>4 · Nuestras reglas de mesa</h3><div class="guide-note"><p><b>30 chinos → 1 punto → 3 puntos → 1 vaca → 2 vacas → 1 juego.</b></p><p>Set a 6 juegos con dos de diferencia; si llegan a 6–6, desempate a 7 con diferencia de dos. Los sets ganados se acumulan sin límite y sin agruparse en partidos. Al cerrar un set comienza el siguiente. Aquí no existe 15/30/40.</p><p>Los chinos se reinician al cerrar un punto; al cerrar una vaca o juego, también se reinician los niveles inferiores. «Deshacer» revierte incluso el cierre de un set.</p></div>'+source,
 signs:'<h2>Señas oficiales</h2><p class="lead">Una cara vale más que mil palabras. La lista se basa en los artículos 72–76 de la Federación Española de Mus.</p><div class="signs">'+signInfo.map(([name,kind,desc])=>'<article class="sign">'+pict(kind)+'<b>'+name+'</b><p>'+desc+'</p></article>').join('')+'</div><div class="guide-note"><b>Ojo, muslari:</b> no pases señas en el reparto ni antes de cortar el primer mus. No se admite ocultar una parte de la jugada con una seña parcial. Las medias que no son de cerdos y el guiño de 30 tienen las restricciones indicadas arriba. Acordad las variantes locales antes de jugar.</div>'+source,
 story:'<h2>Historia del mus</h2><p class="lead">Aupa, cuadrilla. Acercaos a la mesa, que os cuento una cosa, pues.</p><h3>Hace ya un buen rato… · 1745</h3><p>Esto del mus no se inventó ayer en una sobremesa, precisamente. La pista escrita más antigua que suele citarse aparece en el diccionario trilingüe de Manuel de Larramendi, allá por 1745. Ya describe un juego muy querido entre los vascos, de cuatro jugadores y cuatro lances. O sea: llevaba rodaje, ¡ahí es nada!</p><h3>Un beso, un morro y un órdago</h3><p>El origen exacto del nombre tiene su misterio. Una teoría lo relaciona con <i>musu</i>, beso en euskera, por aquello de mover la boca para mandar señas. Y el órdago tiene nombre vasco: <i>hor dago</i>, ahí está. Cuando alguien suelta uno, ya no vale eso de mirar al techo y hacerse el despistado, ¿eh?</p><h3>De la cuadrilla al mundo</h3><p>El juego fue viajando desde tierras vascas y navarras por toda España y llegó a América con las comunidades emigrantes. Entre amistades, sociedades y campeonatos, el mus acabó cruzando el charco sin necesidad de llevar otra cosa que una baraja y mucho arte para disimular.</p><h3>Hoy · nuestra mesa</h3><p>Y aquí estamos, Agustín, Marce, Miguel y Tito, convirtiendo los chinos en vacas y las vacas en sets. Dos siglos y pico de tradición para acabar discutiendo si ese guiño era una treintaiuna o una mota de polvo. ¡Aurrera, pues! El que pierda, que recoja la mesa.</p><p class="guide-source">Para saber más: <a href="https://www.musee-basque.com/collections/vie-des-oeuvres/mus-jokoa/" target="_blank" rel="noopener">Mus Jokoa · Museo Vasco de Bayona</a> · <a href="https://www.jokoenea.eus/jokoak/musa" target="_blank" rel="noopener">Jokoenea · textos históricos de Larramendi</a>.</p>'
 };
