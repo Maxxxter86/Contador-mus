@@ -1,4 +1,4 @@
-const CACHE='mus-marcador-v11';
+const CACHE='mus-marcador-v12';
 const BASE=new URL('./',self.registration.scope);
 const ASSETS=['./','./index.html','./score.js','./manifest.json','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
