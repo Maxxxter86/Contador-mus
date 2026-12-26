@@ -3,7 +3,7 @@
 'use strict';
 const RULES={chinos:30,puntos:3,vacas:2,games:6,tiebreak:7,sets:2};
 const copy=x=>JSON.parse(JSON.stringify(x)),pair=()=>[0,0];
-const fresh=(names=['Agus & Marce','Miguel & Tito'])=>({version:5,names:[...names],chinos:pair(),points:pair(),vacas:pair(),games:pair(),tb:pair(),inTiebreak:false,sets:[],matches:[],history:[]});
+const fresh=(names=['Agustín & Marce','Miguel & Tito'])=>({version:5,names:[...names],chinos:pair(),points:pair(),vacas:pair(),games:pair(),tb:pair(),inTiebreak:false,sets:[],matches:[],history:[]});
 const counts=sets=>[sets.filter(x=>x.winner===0).length,sets.filter(x=>x.winner===1).length];
 const setCount=s=>counts(s.sets);
 const matchCount=s=>counts(s.matches);
